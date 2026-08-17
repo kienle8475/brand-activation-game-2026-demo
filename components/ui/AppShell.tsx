@@ -40,7 +40,7 @@ export function AppShell({
         {(title || backHref) && (
           <header className="mb-5 flex items-start justify-between gap-3">
             <div className="flex items-start gap-3">
-              {backHref && (
+              {/* {backHref && (
                 <Link
                   href={backHref}
                   className="mt-0.5 inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary-soft/80 text-accent glow-primary"
@@ -48,7 +48,7 @@ export function AppShell({
                 >
                   <ArrowLeft size={18} />
                 </Link>
-              )}
+              )} */}
               <div>
                 {title && (
                   <h1
