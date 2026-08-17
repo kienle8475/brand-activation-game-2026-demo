@@ -1,0 +1,150 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: mssv (A-Z0-9, 5-20 chars)
+    // Fields:
+    //   - mssv: string (required, matches document ID)
+    //   - name: string (2-80)
+    //   - qrPayload: string (required)
+    //   - completedBooths: list of numbers, max 9
+    //   - status: IN_PROGRESS | COMPLETED_BOOTHS | ARENA_JOINED | REDEEMED
+    //   - hallPhotoUrl: string (optional, empty or URL)
+    //   - createdAt: timestamp
+    //   - updatedAt: timestamp
+    //
+    // Collection: booths
+    // Document ID: "1".."9"
+    // Fields:
+    //   - boothId: number 1-9
+    //   - name: string
+    //   - location: string
+    //   - totalCheckins: number >= 0
+    //
+    // Collection: event_config
+    // Document ID: main
+    // Fields:
+    //   - arenaOpenTime: timestamp | null
+    //   - isArenaActive: bool
+    //   - globalNotification: string <= 200
+    //   - updatedAt: timestamp (optional)
+    //
+    // Collection: checkins
+    // Document ID: auto
+    // Fields:
+    //   - mssv: string
+    //   - boothId: number 1-9
+    //   - playerName: string
+    //   - scannedAt: timestamp
+    //
+    // DEMO ONLY: unauthenticated access with field validation.
+    // Not for production. Harden before public traffic.
+    // ===============================================================
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string
+        && request.resource.data[field].size() >= minLen
+        && request.resource.data[field].size() <= maxLen;
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidStatus(status) {
+      return status in ['IN_PROGRESS', 'COMPLETED_BOOTHS', 'ARENA_JOINED', 'REDEEMED'];
+    }
+
+    function isValidUser(data) {
+      return hasOnlyAllowedFields([
+          'mssv', 'name', 'university', 'qrPayload', 'completedBooths',
+          'status', 'hallPhotoUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.mssv is string
+        && data.mssv.matches('^[A-Z0-9]{5,20}$')
+        && validStringLength('name', 2, 80)
+        && validStringLength('qrPayload', 5, 200)
+        && (!('university' in data) || (data.university is string && data.university.size() <= 120))
+        && data.completedBooths is list
+        && data.completedBooths.size() <= 9
+        && isValidStatus(data.status)
+        && data.hallPhotoUrl is string
+        && data.hallPhotoUrl.size() <= 2048
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooth(data) {
+      return hasOnlyAllowedFields(['boothId', 'name', 'location', 'totalCheckins'])
+        && data.boothId is number
+        && data.boothId >= 1
+        && data.boothId <= 9
+        && validStringLength('name', 1, 60)
+        && validStringLength('location', 0, 80)
+        && data.totalCheckins is number
+        && data.totalCheckins >= 0
+        && data.totalCheckins <= 100000;
+    }
+
+    function isValidEventConfig(data) {
+      return hasOnlyAllowedFields([
+          'arenaOpenTime', 'isArenaActive', 'globalNotification', 'updatedAt'
+        ])
+        && (data.arenaOpenTime == null || data.arenaOpenTime is timestamp)
+        && data.isArenaActive is bool
+        && data.globalNotification is string
+        && data.globalNotification.size() <= 200
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidCheckin(data) {
+      return hasOnlyAllowedFields(['mssv', 'boothId', 'playerName', 'scannedAt'])
+        && data.mssv is string
+        && data.mssv.matches('^[A-Z0-9]{5,20}$')
+        && data.boothId is number
+        && data.boothId >= 1
+        && data.boothId <= 9
+        && data.playerName is string
+        && data.playerName.size() >= 2
+        && data.playerName.size() <= 80
+        && data.scannedAt is timestamp;
+    }
+
+    match /users/{mssv} {
+      allow read: if true;
+      allow create: if isValidUser(request.resource.data)
+        && request.resource.data.mssv == mssv;
+      allow update: if isValidUser(request.resource.data)
+        && areImmutableFieldsUnchanged(['mssv', 'name', 'qrPayload', 'createdAt']);
+      allow delete: if false;
+    }
+
+    match /booths/{boothId} {
+      allow read: if true;
+      allow create, update: if isValidBooth(request.resource.data)
+        && boothId.matches('^[1-9]$')
+        && string(request.resource.data.boothId) == boothId;
+      allow delete: if false;
+    }
+
+    match /event_config/{id} {
+      allow read: if true;
+      allow create, update: if id == 'main' && isValidEventConfig(request.resource.data);
+      allow delete: if false;
+    }
+
+    match /checkins/{id} {
+      allow read: if true;
+      allow create: if isValidCheckin(request.resource.data);
+      allow update, delete: if false;
+    }
+  }
+}
